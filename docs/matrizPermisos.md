@@ -28,6 +28,8 @@ Las lecturas que forman parte de una escritura (por ejemplo, comprobar que el pe
 
 Si el invitado intenta escribir, MySQL lo rechaza con `ERROR 1142 ... command denied`. Las restricciones de negocio (solo se cambia el nombre de un personaje, solo la nota de un turno, no se borra un combate con turnos, etc.) las aplica la API, no los permisos de MySQL.
 
+La API aplica el mismo principio de mínimo privilegio que la matriz del simulador, pero sobre sus conexiones: `combate_invitado` (solo lectura) para los `GET` y `combate_admin` para las escrituras. El rol *Usuario* de la matriz **no equivale** al invitado: quien juega a través de la API escribe mediante `combate_admin`, y el invitado es solo la conexión de las consultas.
+
 ---
 
 ## Simulador (*Código en combate*)
@@ -44,6 +46,8 @@ Si el invitado intenta escribir, MySQL lo rechaza con `ERROR 1142 ... command de
 |:---|:---|:---|:---|
 | **Usuario** | `desarrollador@localhost` | Base de datos `combate_api` (restringido a DML operativo y ejecución) | Aplica el **Principio de Menor Privilegio (PoLP)**. Diseñado para interactuar con la aplicación / simulador de combate. Puede consultar datos, crear personajes, iniciar batallas, ejecutar turnos y consultar estadísticas. **No posee permisos DDL**, no puede eliminar registros críticos ni alterar atributos base o historiales. |
 | **Administrador** | `administrador@localhost` | Servidor completo (`*.*`) con `WITH GRANT OPTION` | Control total sobre el motor MySQL, la base de datos `combate_api`, gestión de cuentas, configuración de privilegios, mantenimiento de integridad, balanceo manual de stats y depuración de datos. |
+
+> **Nota.** El rol *Usuario* representa el punto de vista de quien interactúa con el sistema (el jugador). En el simulador lo implementa el usuario restringido `desarrollador`; la matriz describe los permisos propuestos para ese rol. Hoy `scripts/usuarios.sql` le otorga `ALL PRIVILEGES` sobre `combate_api.*` por simplicidad, así que restringirlo como indica esta matriz es una mejora pendiente.
 
 ---
 
@@ -65,7 +69,7 @@ Si el invitado intenta escribir, MySQL lo rechaza con `ERROR 1142 ... command de
 
 ## 3. Permisos DML Generales por Tabla (Nivel Físico)
 
-Nivel de privilegios SQL concedidos directamente sobre los objetos de base de datos:
+Nivel de privilegios SQL propuestos directamente sobre los objetos de base de datos:
 
 | Tabla | `SELECT` (Leer) | `INSERT` (Crear) | `UPDATE` (Actualizar) | `DELETE` (Eliminar) |
 |:---|:---:|:---:|:---:|:---:|
