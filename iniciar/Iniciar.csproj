@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Compila ../iniciar.cs como proyecto común, para las PCs que solo tienen el SDK 8.
+       Se ejecuta desde la raíz del repositorio (ver "Inicio rápido" en el README). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Con el SDK 10 corre sobre .NET 10 aunque no esté instalado el runtime 8 -->
+    <RollForward>Major</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../iniciar.cs" />
+  </ItemGroup>
+
+</Project>

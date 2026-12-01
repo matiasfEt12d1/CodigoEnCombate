@@ -1,12 +1,13 @@
-#!/usr/bin/env dotnet
 // =====================================================================
 // iniciar.cs
 // Prepara la base de MySQL e inicia la API de Código en combate.
-// Es una aplicación de .NET 10 de un solo archivo: funciona igual en
-// Windows y en Linux y solo necesita el SDK de .NET y el cliente mysql.
+// Es una aplicación de un solo archivo: funciona igual en Windows y en
+// Linux y solo necesita el SDK de .NET y el cliente mysql.
 //
-//   Windows y Linux:  dotnet iniciar.cs
-//   Linux (directo):  chmod +x iniciar.cs && ./iniciar.cs
+//   Con .NET 10:  dotnet iniciar.cs
+//   Con .NET 8:   dotnet run --project iniciar   (usa iniciar/Iniciar.csproj)
+//
+// No lleva la línea #!/usr/bin/env dotnet porque con .NET 8 no compila.
 //
 // Las contraseñas se piden en cada ejecución y no se guardan en ningún
 // archivo del repositorio: los scripts SQL se copian en memoria con los

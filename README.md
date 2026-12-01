@@ -33,6 +33,7 @@ CodigoEnCombate/
 ├── exploracion/             Pruebas de concepto de la indagación (Minimal API, DTO, dependencias y Swagger)
 ├── scripts/                 Tablas, procedimientos y usuarios del simulador (en combate_api)
 ├── sql/                     Base combate_api: estructura, usuarios de la API y datos de muestra
+├── iniciar/Iniciar.csproj   Proyecto para ejecutar iniciar.cs con .NET 8
 ├── iniciar.cs               Prepara la base e inicia la API (ver "Inicio rápido")
 └── src/
     ├── API/                 Programa principal: rutas, Swagger e inyección de dependencias
@@ -48,7 +49,7 @@ Dependencias: `API -> Aplicacion, Persistencia`, `Aplicacion -> Persistencia` y 
 
 ## Instalación
 
-Requisitos: **.NET SDK 10.0** y **MySQL 8.0**.
+Requisitos: **.NET SDK 10.0** (o 8.0, ver [En una PC con solo .NET 8](#en-una-pc-con-solo-net-8)) y **MySQL 8.0**.
 
 ```bash
 git clone https://github.com/matiasfEt12d1/CodigoEnCombate.git
@@ -60,14 +61,14 @@ dotnet restore src/Proyecto.sln
 
 ## Inicio rápido con `iniciar.cs`
 
-`iniciar.cs` es una aplicación de .NET 10 de un solo archivo que hace todo el proceso de las secciones siguientes en un paso: prepara la base y arranca la API. Se ejecuta desde la raíz del repositorio:
+`iniciar.cs` es una aplicación de un solo archivo que hace todo el proceso de las secciones siguientes en un paso: prepara la base y arranca la API. Se ejecuta desde la raíz del repositorio, en Windows y en Linux:
 
 ```bash
-dotnet iniciar.cs        # Windows y Linux
-./iniciar.cs             # Linux, la primera vez después de chmod +x iniciar.cs
+dotnet iniciar.cs                # con el SDK 10
+dotnet run --project iniciar     # con el SDK 8 (también funciona con el 10)
 ```
 
-**Requisitos**: .NET SDK 10.0, un servidor MySQL 8.0 en `localhost`, el cliente `mysql` (lo busca en el `PATH` y, en Windows, en `Program Files\MySQL`; si no lo encuentra, pide la ruta) y un usuario de MySQL que pueda crear bases y usuarios (por ejemplo `root`).
+**Requisitos**: .NET SDK 10.0 u 8.0, un servidor MySQL 8.0 en `localhost`, el cliente `mysql` (lo busca en el `PATH` y, en Windows, en `Program Files\MySQL`; si no lo encuentra, pide la ruta) y un usuario de MySQL que pueda crear bases y usuarios (por ejemplo `root`).
 
 **Qué hace**:
 
@@ -157,6 +158,10 @@ dotnet run --project src/API/API.csproj
 ```
 
 Las pruebas no necesitan MySQL. La API queda en `http://localhost:5080` y Swagger en **`http://localhost:5080/swagger`**.
+
+### En una PC con solo .NET 8
+
+No hay que cambiar nada: los proyectos de `src` compilan para .NET 10 con el SDK 10 y para .NET 8 con el SDK 8 (lo elige la segunda línea `<TargetFramework>` de cada `.csproj`). Los comandos de arriba son los mismos, y `iniciar.cs` se ejecuta con `dotnet run --project iniciar`. Los proyectos de `exploracion` necesitan .NET 10.
 
 ---
 
