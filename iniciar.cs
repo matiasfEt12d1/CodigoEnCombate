@@ -49,21 +49,47 @@ while (true)
     Error($"No se pudo conectar: {prueba.Errores.Trim()}");
 }
 
+// Permisos globales del usuario: sin ellos no se pueden crear los usuarios de la API
+// ni los del simulador, y las variables se arman con el usuario con el que se ingresó.
+var privilegios = LeerPrivilegiosGlobales();
+bool puedeUsuariosApi = new[] { "CREATE USER", "RELOAD", "GRANT OPTION" }.All(privilegios.Contains);
+// scripts/usuarios.sql otorga ALL PRIVILEGES ON *.* WITH GRANT OPTION: hay que tener
+// todos los privilegios estáticos de MySQL 8.0 a nivel global.
+string[] privilegiosEstaticos =
+[
+    "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "RELOAD", "SHUTDOWN", "PROCESS", "FILE",
+    "REFERENCES", "INDEX", "ALTER", "SHOW DATABASES", "SUPER", "CREATE TEMPORARY TABLES", "LOCK TABLES",
+    "EXECUTE", "REPLICATION SLAVE", "REPLICATION CLIENT", "CREATE VIEW", "SHOW VIEW", "CREATE ROUTINE",
+    "ALTER ROUTINE", "CREATE USER", "EVENT", "TRIGGER", "CREATE TABLESPACE", "CREATE ROLE", "DROP ROLE",
+];
+bool puedeUsuariosSimulador = puedeUsuariosApi && privilegiosEstaticos.All(privilegios.Contains);
+if (!puedeUsuariosApi)
+    Aviso($"'{usuarioMysql}' no puede crear usuarios de MySQL: se omiten los scripts de usuarios.");
+else if (!puedeUsuariosSimulador)
+    Aviso($"'{usuarioMysql}' no tiene todos los permisos globales: se omite scripts/usuarios.sql.");
+
 // ---------------------------------------------------------------------
 // 2. Nombre de la base
 // ---------------------------------------------------------------------
 Titulo("Base de datos");
 string baseDatos;
+bool baseExiste;
 while (true)
 {
     baseDatos = Preguntar("Nombre de la base", BaseOriginal);
-    if (Regex.IsMatch(baseDatos, "^[A-Za-z0-9_]{1,64}$")) break;
-    Error("Usar solo letras, números y guiones bajos (máximo 64 caracteres).");
-}
+    if (!Regex.IsMatch(baseDatos, "^[A-Za-z0-9_]{1,64}$"))
+    {
+        Error("Usar solo letras, números y guiones bajos (máximo 64 caracteres).");
+        continue;
+    }
 
-var existe = EjecutarMysql(usuarioMysql, claveMysql, null,
-    $"SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '{baseDatos}';", "-N", "-B");
-bool baseExiste = existe.Exito && existe.Salida.Trim() == "1";
+    // Se entra directo a la base: information_schema solo muestra las bases sobre
+    // las que el usuario tiene permisos, así que no alcanza para saber si existe.
+    var acceso = EjecutarMysql(usuarioMysql, claveMysql, baseDatos, "SELECT 1;");
+    if (acceso.Exito) { baseExiste = true; break; }
+    if (acceso.Errores.Contains("1049")) { baseExiste = false; break; } // Unknown database
+    Error($"'{usuarioMysql}' no tiene permisos sobre la base '{baseDatos}'. Elegir otra.");
+}
 
 bool instalar;
 if (baseExiste)
@@ -97,10 +123,6 @@ if (instalar)
 // 3. Variables de entorno: primero las de la API y después las del simulador
 // ---------------------------------------------------------------------
 Titulo("Variables de entorno");
-if (instalar)
-    Console.WriteLine("Los usuarios de las variables que se exporten se crean con estas contraseñas.");
-else
-    Console.WriteLine("Ingresar las contraseñas que ya tienen los usuarios en MySQL.");
 
 var api = new (string Variable, string Usuario, string Marcador)[]
 {
@@ -113,45 +135,66 @@ var simulador = new (string Variable, string Usuario, string Marcador)[]
     ("ConnectionStrings__Administrador", "administrador", "CAMBIAR_password_administrador"),
 };
 
-var conexiones = new List<(string Variable, string Usuario, string Marcador)>();
+// Variable de entorno -> usuario y contraseña con los que se arma la cadena de conexión.
+var conexiones = new List<(string Variable, string Usuario, string Clave)>();
+// Contraseñas de los usuarios que crean los scripts (reemplazan los CAMBIAR_...).
 var claves = new Dictionary<string, string>();
 
 Console.WriteLine();
-bool exportarApi = Confirmar("¿Exportar las variables de la API (ApiInvitado y ApiAdministrador)?", true);
-if (exportarApi) PedirClaves(api);
+bool crearUsuariosApi = false;
+if (Confirmar("¿Exportar las variables de la API (ApiInvitado y ApiAdministrador)?", true))
+    crearUsuariosApi = ConfigurarGrupo(api, puedeUsuariosApi);
 
 Console.WriteLine();
-bool exportarSimulador = Confirmar("¿Exportar también las del simulador (Desarrollo y Administrador)?", false);
-if (exportarSimulador) PedirClaves(simulador);
+bool crearUsuariosSimulador = false;
+if (Confirmar("¿Exportar también las del simulador (Desarrollo y Administrador)?", false))
+    crearUsuariosSimulador = ConfigurarGrupo(simulador, puedeUsuariosSimulador);
 
 // Las variables que no se exportan acá las toma la API del entorno, si ya estaban definidas.
 var faltantes = api.Concat(simulador)
-    .Where(c => !conexiones.Contains(c) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(c.Variable)))
+    .Where(c => conexiones.All(x => x.Variable != c.Variable)
+             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(c.Variable)))
     .Select(c => c.Variable)
     .ToList();
 if (faltantes.Count > 0)
 {
     Console.WriteLine();
-    Console.ForegroundColor = ConsoleColor.Yellow;
-    Console.WriteLine("Sin definir (las rutas que las usen van a fallar):");
-    foreach (string v in faltantes) Console.WriteLine($"  {v}");
-    Console.ResetColor();
+    Aviso("Sin definir (las rutas que las usen van a fallar):");
+    foreach (string v in faltantes) Aviso($"  {v}");
 }
 
-void PedirClaves(IEnumerable<(string Variable, string Usuario, string Marcador)> grupo)
+// Pide las contraseñas de un grupo de variables. Devuelve true si sus usuarios
+// se crean con los scripts (base nueva y permisos suficientes).
+bool ConfigurarGrupo((string Variable, string Usuario, string Marcador)[] grupo, bool puedeCrear)
 {
+    bool crear = instalar && puedeCrear;
+
+    // Sin permisos para crear usuarios: se puede usar el mismo usuario del ingreso.
+    if (!puedeCrear && Confirmar($"¿Usar '{usuarioMysql}' para estas variables?", true))
+    {
+        foreach (var c in grupo)
+            conexiones.Add((c.Variable, usuarioMysql, claveMysql));
+        if (grupo.Any(c => c.Variable == "ConnectionStrings__ApiInvitado"))
+            Aviso($"ApiInvitado va a tener los mismos permisos que '{usuarioMysql}' (no solo lectura).");
+        return false;
+    }
+
+    Console.WriteLine(crear
+        ? "Los usuarios se crean con estas contraseñas."
+        : "Ingresar las contraseñas que ya tienen los usuarios en MySQL.");
     foreach (var c in grupo)
     {
         while (true)
         {
             string clave = PreguntarSecreto($"Contraseña de '{c.Usuario}' ({c.Variable})");
             if (clave.Length == 0) { Error("La contraseña no puede estar vacía."); continue; }
-            if (instalar && PreguntarSecreto("Repetir la contraseña") != clave) { Error("No coinciden."); continue; }
+            if (crear && PreguntarSecreto("Repetir la contraseña") != clave) { Error("No coinciden."); continue; }
             claves[c.Usuario] = clave;
-            conexiones.Add(c);
+            conexiones.Add((c.Variable, c.Usuario, clave));
             break;
         }
     }
+    return crear;
 }
 
 // ---------------------------------------------------------------------
@@ -182,12 +225,12 @@ if (instalar)
 
     foreach (string script in scripts)
     {
-        // Los usuarios se crean solo para las variables que se exportan,
-        // porque de las otras no se pidió la contraseña.
-        if ((script == "sql/02_usuarios.sql" && !exportarApi) || (script == "scripts/usuarios.sql" && !exportarSimulador))
+        // Los usuarios se crean solo si se exportan sus variables y si el usuario
+        // del ingreso tiene permisos para crearlos.
+        if ((script == "sql/02_usuarios.sql" && !crearUsuariosApi) || (script == "scripts/usuarios.sql" && !crearUsuariosSimulador))
         {
             Console.Write($"  {script,-30}");
-            Console.WriteLine("omitido (no se exportan sus variables)");
+            Console.WriteLine("omitido");
             continue;
         }
 
@@ -195,8 +238,9 @@ if (instalar)
         string sql = File.ReadAllText(ruta, Encoding.UTF8);
 
         sql = sql.Replace(BaseOriginal, baseDatos);
-        foreach (var c in conexiones)
-            sql = sql.Replace($"'{c.Marcador}'", $"'{EscaparSql(claves[c.Usuario])}'");
+        foreach (var c in api.Concat(simulador))
+            if (claves.TryGetValue(c.Usuario, out string? clave))
+                sql = sql.Replace($"'{c.Marcador}'", $"'{EscaparSql(clave)}'");
 
         if (script == "backup/combate_api.sql")
         {
@@ -234,10 +278,10 @@ if (instalar)
 // ---------------------------------------------------------------------
 if (conexiones.Count > 0) Titulo("Verificando los usuarios");
 bool todosOk = true;
-foreach (var c in conexiones)
+foreach (var c in conexiones.DistinctBy(x => x.Usuario))
 {
     Console.Write($"  {c.Usuario,-18}");
-    var r = EjecutarMysql(c.Usuario, claves[c.Usuario], baseDatos, "SELECT 1;");
+    var r = EjecutarMysql(c.Usuario, c.Clave, baseDatos, "SELECT 1;");
     if (r.Exito) Ok("conecta");
     else { todosOk = false; Error(r.Errores.Trim()); }
 }
@@ -257,7 +301,7 @@ inicio.ArgumentList.Add("run");
 inicio.ArgumentList.Add("--project");
 inicio.ArgumentList.Add(proyectoApi);
 foreach (var c in conexiones)
-    inicio.Environment[c.Variable] = CadenaConexion(baseDatos, c.Usuario, claves[c.Usuario]);
+    inicio.Environment[c.Variable] = CadenaConexion(baseDatos, c.Usuario, c.Clave);
 
 // Ctrl+C lo recibe también la API; este proceso solo espera a que termine.
 Console.CancelKeyPress += (_, e) => e.Cancel = true;
@@ -369,6 +413,25 @@ string BuscarMysql()
     }
 }
 
+// Privilegios globales (ON *.*) del usuario conectado. GRANT OPTION no figura como
+// privilegio propio sino como IS_GRANTABLE = 'YES' en cada fila.
+HashSet<string> LeerPrivilegiosGlobales()
+{
+    const string consulta =
+        "SELECT PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.USER_PRIVILEGES " +
+        "WHERE GRANTEE = CONCAT('''', SUBSTRING_INDEX(CURRENT_USER(), '@', 1), '''@''', " +
+        "SUBSTRING_INDEX(CURRENT_USER(), '@', -1), '''');";
+    var r = EjecutarMysql(usuarioMysql, claveMysql, null, consulta, "-N", "-B");
+    var resultado = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (string linea in r.Salida.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+    {
+        string[] partes = linea.TrimEnd('\r').Split('\t');
+        resultado.Add(partes[0]);
+        if (partes.Length > 1 && partes[1] == "YES") resultado.Add("GRANT OPTION");
+    }
+    return resultado;
+}
+
 string CadenaConexion(string db, string usuario, string clave)
 {
     // DbConnectionStringBuilder pone comillas si la contraseña tiene ';', '=' o comillas.
@@ -448,6 +511,13 @@ static void Titulo(string texto)
 static void Ok(string texto)
 {
     Console.ForegroundColor = ConsoleColor.Green;
+    Console.WriteLine(texto);
+    Console.ResetColor();
+}
+
+static void Aviso(string texto)
+{
+    Console.ForegroundColor = ConsoleColor.Yellow;
     Console.WriteLine(texto);
     Console.ResetColor();
 }
