@@ -9,9 +9,9 @@ Comparación entre lo que imaginé en [`punto-de-partida.md`](punto-de-partida.m
 | Área | Punto de partida | Proyecto final |
 | :--- | :--- | :--- |
 | **Polimorfismo** | Cada clase sobrescribía `Atacar` o `RecibirDanio`, pero la habilidad era un dato (`Habilidad` con costo y potencia) y un `switch (tipo)` elegía qué subclase crear. | `UsarHabilidad` es abstracto y cada clase delega en su propia `IHabilidad` (`Embestida`, `BolaDeFuego`, `DisparoDoble`, `GolpeSigiloso`). `Batalla` llama a `Atacar` o `UsarHabilidad` sobre el atacante actual sin preguntar su tipo. `CatalogoPersonajes` reemplaza al `switch` con un diccionario. |
-| **Rutas HTTP** | El cliente mandaba atacante, defensor y `habilidadId`. Ejecutar un turno devolvía `201` y atacar fuera de turno `409`. | El cliente manda solo `atacanteId` y `accion` (`atacar` o `habilidad`); el defensor es el otro participante. El turno devuelve `200` con el estado del combate, `400` es para acciones inválidas y `409` queda para los `PUT` y `DELETE` que violan una restricción. Quince rutas con DTO, documentadas en Swagger. |
+| **Rutas HTTP** | El cliente mandaba atacante, defensor y `habilidadId`. Ejecutar un turno devolvía `201` y atacar fuera de turno `409`. | El cliente manda solo `atacanteId` y `accion` (`atacar` o `habilidad`); el defensor es el otro participante. El turno devuelve `200` con el estado del combate, `400` es para acciones inválidas y `409` queda para los `PUT` y `DELETE` que violan una restricción. En la API cada turno es una sola acción y los turnos se alternan (en el simulador, `ResolucionTurnoService` hace actuar a los dos combatientes en el mismo turno). Quince rutas con DTO, documentadas en Swagger. |
 | **Permisos** | Un único usuario con todos los permisos, como `desarrollador` en 2.3. | `combate_invitado` (solo `SELECT` sobre `combate_api.*`) para los `GET` y `combate_admin` para las escrituras. Cada repositorio elige la conexión con `TipoConexion`, y las cadenas vienen de variables de entorno. |
-| **Persistencia** | La vida y el recurso actuales en `personajes`. El turno se guardaba con el stored procedure `sp_ProcesarAccionCombate`, que también calculaba el daño. | `personajes` guarda solo estadísticas base; la vida y el recurso de cada participante están en `combates`. Las reglas viven en el dominio y `TurnoRepository` solo guarda: turno y combate en una transacción de Dapper. |
+| **Persistencia** | La vida y el recurso actuales en `personajes`. El turno se guardaba con el stored procedure `sp_ProcesarAccionCombate`, que también calculaba el daño. | La API usa solo las estadísticas base de `personajes`; las columnas de estado (`vida`, `mana`, etc.) siguen en la tabla porque las usa el simulador, que comparte la base. La vida y el recurso de cada participante están en `combates`. Las reglas viven en el dominio y `TurnoRepository` solo guarda: turno y combate en una transacción de Dapper. |
 
 ---
 
@@ -20,13 +20,13 @@ Comparación entre lo que imaginé en [`punto-de-partida.md`](punto-de-partida.m
 ### 2.1. El estado del combate no es del personaje
 
 - **Antes**: la vida, el maná, el escudo y las flechas actuales se guardaban en `personajes`, como en 2.3.
-- **Ahora**: `personajes` tiene solo las estadísticas base. `combates` guarda `vida_personaje1`, `recurso_personaje1`, etc., y `CatalogoPersonajes.CrearEnCombate` arma el personaje del dominio con ese estado antes de cada turno.
+- **Ahora**: la API usa de `personajes` solo las estadísticas base; las columnas de estado (`vida`, `mana`, etc.) siguen en la tabla porque las usa el simulador, que comparte la base. `combates` guarda `vida_personaje1`, `recurso_personaje1`, etc., y `CatalogoPersonajes.CrearEnCombate` arma el personaje del dominio con ese estado antes de cada turno.
 - **Qué aprendí**: el modelo de datos tiene que separar lo que *es* una entidad de lo que le *pasa* en un contexto. Mi propia duda inicial ("si un personaje pelea en dos combates a la vez, ¿dónde se guarda su vida?") ya mostraba que el diseño de 2.3 no servía: con la vida en `personajes`, un combate le habría bajado la vida en el otro.
 
 ### 2.2. La habilidad es comportamiento, no un registro
 
 - **Antes**: una tabla `habilidades` con costo y potencia, elegida con `habilidadId`, y un `switch (tipo)` para crear la subclase.
-- **Ahora**: cada clase tiene su `IHabilidad` con reglas propias (la `Embestida` suma el escudo y lo gasta, la `BolaDeFuego` ignora la defensa y gasta maná). El cliente solo dice `"habilidad"`, y `TurnoService` traduce el texto a una acción con un diccionario.
+- **Ahora**: cada clase tiene su `IHabilidad` con reglas propias (la `Embestida` suma el escudo y lo gasta, la `BolaDeFuego` ignora la defensa y gasta maná). El cliente solo dice `"habilidad"`, y `TurnoService` traduce el texto a una acción con un diccionario. La tabla `Habilidades` y los stored procedures siguen existiendo para el simulador, pero la API no los usa: en la API la habilidad es comportamiento (`IHabilidad`) y las reglas están en el dominio.
 - **Qué aprendí**: si cada habilidad es solo `potencia × algo`, el polimorfismo no aporta nada y las reglas terminan en un `if` o en la base. Poner el comportamiento en las clases permite agregar un tipo nuevo registrándolo en un solo lugar, sin tocar el turno, y probar las reglas sin MySQL.
 
 ### 2.3. Dos usuarios en lugar de uno

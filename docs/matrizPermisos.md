@@ -1,5 +1,39 @@
 # Matriz de Permisos — Código en Combate
 
+## Usuarios de la API (*Combate por API*)
+
+La API usa dos usuarios de MySQL, creados por `sql/02_usuarios.sql`. Los permisos se otorgan sobre `combate_api.*`, así que también alcanzan a las tablas que se creen en el futuro.
+
+| Usuario MySQL | Permisos | Variable de entorno |
+|:---|:---|:---|
+| `combate_admin@localhost` | Todos los permisos (`ALL PRIVILEGES`) sobre `combate_api.*` | `ConnectionStrings__ApiAdministrador` |
+| `combate_invitado@localhost` | Solo `SELECT` sobre `combate_api.*` | `ConnectionStrings__ApiInvitado` |
+
+### Conexión que usa cada ruta
+
+| Rutas | Conexión |
+|:---|:---|
+| `GET /api/personajes`, `GET /api/personajes/{id}`, `GET /api/personajes/{id}/combates`, `GET /api/combates`, `GET /api/combates/{id}`, `GET /api/combates/{id}/turnos` | `combate_invitado` |
+| `POST`, `PUT` y `DELETE` de `/api/personajes`, `/api/combates` y `/api/combates/{id}/turnos` | `combate_admin` |
+
+Las lecturas que forman parte de una escritura (por ejemplo, comprobar que el personaje existe antes de borrarlo) también usan `combate_admin`, porque pertenecen a la misma operación.
+
+### Permisos sobre las tablas de la API
+
+| Tabla | Usuario | `SELECT` | `INSERT` | `UPDATE` | `DELETE` |
+|:---|:---|:---:|:---:|:---:|:---:|
+| `personajes` | `combate_admin`<br>`combate_invitado` | ✅<br>✅ | ✅<br>❌ | ✅<br>❌ | ✅<br>❌ |
+| `combates` | `combate_admin`<br>`combate_invitado` | ✅<br>✅ | ✅<br>❌ | ✅<br>❌ | ✅<br>❌ |
+| `turnos` | `combate_admin`<br>`combate_invitado` | ✅<br>✅ | ✅<br>❌ | ✅<br>❌ | ✅<br>❌ |
+
+Si el invitado intenta escribir, MySQL lo rechaza con `ERROR 1142 ... command denied`. Las restricciones de negocio (solo se cambia el nombre de un personaje, solo la nota de un turno, no se borra un combate con turnos, etc.) las aplica la API, no los permisos de MySQL.
+
+---
+
+## Simulador (*Código en combate*)
+
+**El resto de este documento corresponde al simulador del bimestre anterior** (tablas `Personajes`, `Habilidades`, `Batallas` e `HistorialBatallas`, y sus stored procedures), que comparte la base `combate_api` con la API.
+
 > Documento que describe los permisos de los roles **Usuario** (jugador / usuario estándar de la aplicación) y **Administrador** (administrador del sistema y DBA) dentro del proyecto *Código en Combate*, detallando tanto las operaciones generales como el control de acceso granular por **atributo (campo)** para cada entidad.
 
 ---
@@ -8,7 +42,7 @@
 
 | Rol | Usuario MySQL Sugerido | Ámbito de Acceso | Principio / Descripción |
 |:---|:---|:---|:---|
-| **Usuario** | `usuario@localhost` | Base de datos `combate_api` (restringido a DML operativo y ejecución) | Aplica el **Principio de Menor Privilegio (PoLP)**. Diseñado para interactuar con la aplicación / simulador de combate. Puede consultar datos, crear personajes, iniciar batallas, ejecutar turnos y consultar estadísticas. **No posee permisos DDL**, no puede eliminar registros críticos ni alterar atributos base o historiales. |
+| **Usuario** | `desarrollador@localhost` | Base de datos `combate_api` (restringido a DML operativo y ejecución) | Aplica el **Principio de Menor Privilegio (PoLP)**. Diseñado para interactuar con la aplicación / simulador de combate. Puede consultar datos, crear personajes, iniciar batallas, ejecutar turnos y consultar estadísticas. **No posee permisos DDL**, no puede eliminar registros críticos ni alterar atributos base o historiales. |
 | **Administrador** | `administrador@localhost` | Servidor completo (`*.*`) con `WITH GRANT OPTION` | Control total sobre el motor MySQL, la base de datos `combate_api`, gestión de cuentas, configuración de privilegios, mantenimiento de integridad, balanceo manual de stats y depuración de datos. |
 
 ---
@@ -47,7 +81,7 @@ Nivel de privilegios SQL concedidos directamente sobre los objetos de base de da
 
 ## 4. Matriz Granular de Permisos por Atributo (CRUD a Nivel de Campo)
 
-A continuación se detalla el análisis en profundidad de cada una de las entidades del proyecto (`Personajes`, `Habilidades`, `Batallas` e `HistorialBatallas`), especificando qué atributos específicos puede **Leer (C)**, **Crear (R)**, **Actualizar (U)** o **Eliminar (D)** cada rol:
+A continuación se detalla el análisis en profundidad de cada una de las entidades del proyecto (`Personajes`, `Habilidades`, `Batallas` e `HistorialBatallas`), especificando qué atributos específicos puede **Leer (R)**, **Crear (C)**, **Actualizar (U)** o **Eliminar (D)** cada rol:
 
 ### 4.1. Entidad: `Personajes`
 Representa a los combatientes base (`Personaje`) y sus clases especializadas: **Guerrero**, **Mago**, **Arquero** y **Asesino**.
@@ -55,7 +89,7 @@ Representa a los combatientes base (`Personaje`) y sus clases especializadas: **
 | Atributo / Campo | Tipo de Dato | Rol | Leer (R) | Crear (C) | Actualizar (U) | Eliminar (D) | Detalle y Restricciones de Negocio |
 |:---|:---|:---|:---:|:---:|:---:|:---:|:---|
 | **`id`** | `INT (PK)` | **Usuario**<br>**Admin** | ✅<br>✅ | ❌<br>❌ | ❌<br>❌ | ❌<br>✅ | Clave primaria autonumérica generada por el motor MySQL. Inmutable para ambos. El Admin puede eliminar el registro completo. |
-| **`nombre`** | `VARCHAR(100)` | **Usuario**<br>**Admin** | ✅<br>✅ | ✅<br>✅ | ❌<br>✅ | ❌<br>✅ | El Usuario lo define al crear el personaje; una vez registrado no puede cambiarlo (identificador único de negocio). El Admin puede renombrarlo para moderación o corrección. |
+| **`nombre`** | `VARCHAR(50)` | **Usuario**<br>**Admin** | ✅<br>✅ | ✅<br>✅ | ❌<br>✅ | ❌<br>✅ | El Usuario lo define al crear el personaje; una vez registrado no puede cambiarlo (identificador único de negocio). El Admin puede renombrarlo para moderación o corrección. En la API, en cambio, el nombre sí se puede cambiar con `PUT /api/personajes/{id}`, que usa la conexión del administrador (`combate_admin`). |
 | **`tipo`** | `VARCHAR(20)` | **Usuario**<br>**Admin** | ✅<br>✅ | ✅<br>✅ | ❌<br>✅ | ❌<br>✅ | Clase del personaje (`Guerrero`, `Mago`, `Arquero`, `Asesino`). El Usuario lo selecciona en la creación. Es inmutable para el Usuario. |
 | **`vida_max`** | `INT` | **Usuario**<br>**Admin** | ✅<br>✅ | ✅<br>✅ | ❌<br>✅ | ❌<br>✅ | Salud tope del personaje. Inmutable en partida para el Usuario. El Admin puede modificarlo para balance de clases. |
 | **`vida`** | `INT` | **Usuario**<br>**Admin** | ✅<br>✅ | ✅<br>✅ | ✅<br>✅ | ❌<br>✅ | Salud actual. Se inicializa en `vida_max`. El Usuario la modifica dinámicamente mediante el combate (daño recibido) gestionado por `sp_ProcesarAccionCombate` y `sp_FinalizarBatalla`. El Admin puede resetearla arbitrariamente. |

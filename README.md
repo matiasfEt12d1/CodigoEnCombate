@@ -24,10 +24,16 @@ Hecho mediante los planes de aprendizaje nivel 2 *Código en combate* (Software 
 
 ```text
 CodigoEnCombate/
-├── backup/combate_api.sql   Backup de la base de la API
-├── docs/                    Matriz de permisos
+├── backup/combate_api.sql   Backup de la base combate_api (API y simulador)
+├── docs/
+│   ├── punto-de-partida.md  Modelo inicial y dudas, antes de programar
+│   ├── indagacion.md        Pruebas de concepto y corrección de las hipótesis iniciales
+│   ├── reflexion-final.md   Comparación entre el modelo inicial y el proyecto terminado
+│   └── matrizPermisos.md    Permisos de los usuarios de la API y del simulador
+├── exploracion/             Pruebas de concepto de la indagación (Minimal API, DTO, dependencias y Swagger)
 ├── scripts/                 Tablas, procedimientos y usuarios del simulador (en combate_api)
 ├── sql/                     Base combate_api: estructura, usuarios de la API y datos de muestra
+├── iniciar.cs               Prepara la base e inicia la API (ver "Inicio rápido")
 └── src/
     ├── API/                 Programa principal: rutas, Swagger e inyección de dependencias
     ├── Aplicacion/          Servicios, interfaces y DTO
@@ -52,9 +58,35 @@ dotnet restore src/Proyecto.sln
 
 ---
 
+## Inicio rápido con `iniciar.cs`
+
+`iniciar.cs` es una aplicación de .NET 10 de un solo archivo que hace todo el proceso de las secciones siguientes en un paso: prepara la base y arranca la API. Se ejecuta desde la raíz del repositorio:
+
+```bash
+dotnet iniciar.cs        # Windows y Linux
+./iniciar.cs             # Linux, la primera vez después de chmod +x iniciar.cs
+```
+
+**Requisitos**: .NET SDK 10.0, un servidor MySQL 8.0 en `localhost`, el cliente `mysql` (lo busca en el `PATH` y, en Windows, en `Program Files\MySQL`; si no lo encuentra, pide la ruta) y un usuario de MySQL que pueda crear bases y usuarios (por ejemplo `root`).
+
+**Qué hace**:
+
+1. Pide el usuario y la contraseña de MySQL y prueba la conexión.
+2. Pide el nombre de la base (por defecto `combate_api`). Si ya existe, pregunta si se recrea desde cero; si no, la crea.
+3. Si hay que crearla, pregunta con qué datos: los de muestra (`sql/01`, `02` y `03`, y después `scripts/ddl.sql`, `sp.sql`, `estadisticas.sql` y `usuarios.sql`) o el backup (`backup/combate_api.sql` y después los dos scripts de usuarios).
+4. Pregunta si se exportan las variables de la API (`ApiInvitado` y `ApiAdministrador`) y las del simulador (`Desarrollo` y `Administrador`), y pide la contraseña de cada usuario. Los scripts de usuarios de un grupo que no se exporta no se ejecutan.
+5. Verifica que cada usuario pueda conectarse a la base.
+6. Inicia la API con `dotnet run` y las cadenas de conexión como variables de entorno. Swagger queda en `http://localhost:5080/swagger`; se detiene con `Ctrl+C`.
+
+**No guarda contraseñas**: se piden en cada ejecución y no se escriben en ningún archivo del repositorio. Los scripts SQL se copian en memoria con los valores `CAMBIAR_...` reemplazados, las cadenas de conexión existen solo para el proceso de la API, y la contraseña de cada llamada a `mysql` va en un archivo de opciones temporal que se borra al terminar.
+
+---
+
 ## Base de datos `combate_api`
 
 La API y el simulador del bimestre anterior comparten una sola base, `combate_api`, y la misma tabla `personajes`. El simulador agrega sus tablas (`Habilidades`, `Batallas` e `HistorialBatallas`) y sus stored procedures sobre ella.
+
+**La API funciona solo con `sql/01_estructura.sql`, `sql/02_usuarios.sql` y `sql/03_datos_muestra.sql`.** `scripts/install.sql` es opcional: solo hace falta para el simulador. Como `01_estructura.sql` borra la base, si se usa el simulador hay que volver a ejecutar `scripts/install.sql` después.
 
 Los scripts usan contraseñas de ejemplo. **Antes de ejecutarlos**, reemplazar los valores `CAMBIAR_...` en `sql/02_usuarios.sql` y `scripts/usuarios.sql`, y no subir las contraseñas reales al repositorio. Todos los comandos se ejecutan desde la raíz del repositorio, en este orden:
 
@@ -62,17 +94,17 @@ Los scripts usan contraseñas de ejemplo. **Antes de ejecutarlos**, reemplazar l
 mysql -u root -p -e "source sql/01_estructura.sql"
 mysql -u root -p -e "source sql/02_usuarios.sql"
 mysql -u root -p -e "source sql/03_datos_muestra.sql"
-mysql -u root -p -e "source scripts/install.sql"
+mysql -u root -p -e "source scripts/install.sql"   # opcional: solo para el simulador
 ```
 
-1. **Estructura**: crea la base con las tablas `personajes`, `combates` y `turnos`. Borra la base si ya existía, así que después hay que volver a ejecutar el paso 4.
+1. **Estructura**: crea la base con las tablas `personajes`, `combates` y `turnos`. Borra la base si ya existía (también las tablas del simulador), así que después hay que volver a ejecutar el paso 4 si se usa el simulador.
 2. **Usuarios de la API**: `combate_admin` con todos los permisos sobre la base y `combate_invitado` con solo `SELECT`.
 3. **Datos de muestra**: 5 personajes, 3 combates y 13 turnos.
-4. **Simulador**: ejecuta en orden `ddl` (tablas), `sp` (procedimientos de batalla), `estadisticas` (procedimientos de reportes) y `usuarios` (`administrador` con todos los permisos del servidor y `desarrollador` con todos los permisos sobre `combate_api`). Cada uno también puede ejecutarse solo, por ejemplo `mysql -u root -p -e "source scripts/sp.sql"`.
+4. **Simulador** (opcional): ejecuta en orden `ddl` (tablas), `sp` (procedimientos de batalla), `estadisticas` (procedimientos de reportes) y `usuarios` (`administrador` con todos los permisos del servidor y `desarrollador` con todos los permisos sobre `combate_api`). Cada uno también puede ejecutarse solo, por ejemplo `mysql -u root -p -e "source scripts/sp.sql"`.
 
 La comparación entre el usuario que juega y el administrador del simulador está en [`docs/matrizPermisos.md`](docs/matrizPermisos.md).
 
-**Backup** (estructura, datos y stored procedures, sin usuarios ni contraseñas):
+**Backup** (estructura, datos y stored procedures, sin usuarios ni contraseñas). El plan nombra el archivo de dos formas: `backup/backup.sql` en el árbol de carpetas y `backup/combate_api.sql` en el entregable; se usó el nombre del entregable. Como la API y el simulador comparten la base, el dump incluye también las tablas y los procedimientos del simulador.
 
 ```bash
 mysqldump -u root -p --databases combate_api --routines --single-transaction --skip-dump-date --set-gtid-purged=OFF --result-file=backup/combate_api.sql
@@ -96,7 +128,7 @@ mysql -u combate_invitado -p combate_api -e "UPDATE turnos SET nota = 'cambio' W
 
 ## Variables de entorno
 
-Las contraseñas no se guardan en el repositorio: cada conexión se define con una variable de entorno.
+Las contraseñas no se guardan en el repositorio: cada conexión se define con una variable de entorno. **Para la API alcanzan `ConnectionStrings__ApiInvitado` y `ConnectionStrings__ApiAdministrador`**; `ConnectionStrings__Desarrollo` y `ConnectionStrings__Administrador` solo hacen falta para el simulador.
 
 | Variable | Base | Usuario | Uso |
 | :--- | :--- | :--- | :--- |
@@ -151,6 +183,8 @@ En orden, con los datos de muestra recién cargados. En Swagger: **Try it out**,
 | 15 | `DELETE /api/combates/2/turnos/14` | | `204` |
 
 Después del paso 14, `GET /api/combates/2` muestra lo mismo que después del 13: la nota no altera el daño. Después del 15, vuelve al estado previo: Legolia con 55 de vida y 10 flechas, Sombra con 61 y el turno de Legolia.
+
+**Respuestas de `POST /api/combates/{id}/turnos`**: si el `atacanteId` no participa en el combate, la respuesta es `404`, porque para ese combate el atacante no existe. Ese `404` tiene prioridad sobre el `400` por atacar fuera de turno o en un combate finalizado (una `accion` inválida se valida antes y sigue dando `400`).
 
 ### Casos 409
 
