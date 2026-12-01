@@ -14,13 +14,14 @@ CREATE DATABASE combate_api
 USE combate_api;
 
 -- ---------------------------------------------------------------------
--- personajes: estadísticas base de cada personaje.
+-- personajes: estadísticas base de cada personaje (las únicas que usa la API).
 -- El recurso propio de cada tipo queda en su columna (NULL en el resto):
 --   Guerrero -> escudo | Mago -> mana_max | Arquero -> cantidad_flechas
 --   Asesino  -> probabilidad_critico
--- vida, escudo_actual, mana y flechas_actuales son el estado actual que
--- usa el simulador (scripts/); arrancan en vida_max, escudo, mana_max y
--- cantidad_flechas. La API no las usa, así sus valores base no cambian.
+-- vida, escudo_actual, mana y flechas_actuales son SOLO del simulador
+-- (scripts/): guardan su estado actual y arrancan en vida_max, escudo,
+-- mana_max y cantidad_flechas. La API no las lee ni las escribe: guarda
+-- la vida y el recurso de cada participante en la tabla combates.
 -- ---------------------------------------------------------------------
 CREATE TABLE personajes (
     id                   INT          NOT NULL AUTO_INCREMENT,
