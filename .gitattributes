@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# El shebang de iniciar.cs necesita LF para ejecutarse directamente en Linux.
+iniciar.cs text eol=lf
