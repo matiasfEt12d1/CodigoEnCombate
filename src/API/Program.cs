@@ -19,9 +19,6 @@ builder.Services.AddScoped<IPersonajeApiService, PersonajeApiService>();
 builder.Services.AddScoped<ICombateService, CombateService>();
 builder.Services.AddScoped<ITurnoService, TurnoService>();
 
-// Servicios y repositorios del simulador del bimestre anterior (misma base combate_api).
-builder.Services.AgregarCodigoEnCombate();
-
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(opciones =>
 {
